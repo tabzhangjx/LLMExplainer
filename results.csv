@@ -1,0 +1,26 @@
+Dataset,Baseline,Mean,SD,Method,Mean,SD,Unit,Source
+MUTAG,PGExplainer,0.601,0.151,LLMExplainer,0.763,0.106,AUROC,Table 1
+Fluoride-Carbonyl,PGExplainer,0.512,0.010,LLMExplainer,0.719,0.017,AUROC,Table 1
+Alkane-Carbonyl,PGExplainer,0.586,0.031,LLMExplainer,0.791,0.003,AUROC,Table 1
+BA-Motif-Volume,PGExplainer,0.547,0.040,LLMExplainer,0.979,0.009,AUROC,Table 1
+BA-Motif-Counting,PGExplainer,0.969,0.017,LLMExplainer,0.990,0.004,AUROC,Table 1
+MUTAG,Random Score,0.456,0.280,LLMExplainer,0.763,0.106,AUROC,Table 2
+Fluoride-Carbonyl,Random Score,0.601,0.058,LLMExplainer,0.719,0.017,AUROC,Table 2
+Alkane-Carbonyl,Random Score,0.683,0.092,LLMExplainer,0.791,0.003,AUROC,Table 2
+BA-Motif-Volume,Random Score,0.798,0.111,LLMExplainer,0.979,0.009,AUROC,Table 2
+BA-Motif-Counting,Random Score,0.887,0.146,LLMExplainer,0.990,0.004,AUROC,Table 2
+MUTAG,GNNExplainer,0.682,0.009,LLMExplainer,0.763,0.106,AUROC,Table 1
+Fluoride-Carbonyl,GNNExplainer,0.540,0.002,LLMExplainer,0.719,0.017,AUROC,Table 1
+Alkane-Carbonyl,GNNExplainer,0.532,0.008,LLMExplainer,0.791,0.003,AUROC,Table 1
+BA-Motif-Volume,GNNExplainer,0.501,0.009,LLMExplainer,0.979,0.009,AUROC,Table 1
+BA-Motif-Counting,GNNExplainer,0.504,0.003,LLMExplainer,0.990,0.004,AUROC,Table 1
+MUTAG,ReFine,0.612,0.004,LLMExplainer,0.763,0.106,AUROC,Table 1
+Fluoride-Carbonyl,ReFine,0.507,0.003,LLMExplainer,0.719,0.017,AUROC,Table 1
+Alkane-Carbonyl,ReFine,0.630,0.007,LLMExplainer,0.791,0.003,AUROC,Table 1
+BA-Motif-Volume,ReFine,0.572,0.006,LLMExplainer,0.979,0.009,AUROC,Table 1
+BA-Motif-Counting,ReFine,0.742,0.011,LLMExplainer,0.990,0.004,AUROC,Table 1
+MUTAG,GRAD,0.573,0.000,LLMExplainer,0.763,0.106,AUROC,Table 1
+Fluoride-Carbonyl,GRAD,0.604,0.000,LLMExplainer,0.719,0.017,AUROC,Table 1
+Alkane-Carbonyl,GRAD,0.496,0.000,LLMExplainer,0.791,0.003,AUROC,Table 1
+BA-Motif-Volume,GRAD,0.418,0.000,LLMExplainer,0.979,0.009,AUROC,Table 1
+BA-Motif-Counting,GRAD,0.516,0.000,LLMExplainer,0.990,0.004,AUROC,Table 1

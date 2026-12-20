@@ -1,0 +1,6 @@
+Dataset,Random grade,LLM grade,Δ AUROC
+MUTAG,0.456 ± 0.280,0.763 ± 0.106,+0.307
+Fluoride-Carbonyl,0.601 ± 0.058,0.719 ± 0.017,+0.118
+Alkane-Carbonyl,0.683 ± 0.092,0.791 ± 0.003,+0.108
+BA-Motif-Volume,0.798 ± 0.111,0.979 ± 0.009,+0.181
+BA-Motif-Counting,0.887 ± 0.146,0.990 ± 0.004,+0.103
