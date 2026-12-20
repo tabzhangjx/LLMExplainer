@@ -43,9 +43,9 @@ class LLM(object):
         self.cool_time = 0
 
         self.load_log = 1
-        self.load_log_path = '../data/12_04_2023_17:40:06LLM_log_gpt35.json'
+        self.load_log_path = '../data/12_04_2023_17-40-06LLM_log_gpt35.json'
         now = datetime.now()
-        date_time = now.strftime("%m_%d_%Y_%H:%M:%S")
+        date_time = now.strftime("%m_%d_%Y_%H-%M-%S")
         print("date and time:", date_time)
         self.LLM_log_path = './'+date_time+'LLM_log_gpt35.json'
 
