@@ -11,13 +11,27 @@ Jiaxing Zhang · Jiayi Liu · Dongsheng Luo · Jennifer Neville · Hua Wei
 <a href="#installation"><img alt="Python 3.12" src="https://img.shields.io/badge/Python-3.12-3776AB"></a>
 <a href="#installation"><img alt="PyTorch 2.5.1" src="https://img.shields.io/badge/PyTorch-2.5.1-EE4C2C"></a>
 
-<a href="https://arxiv.org/abs/2407.15351">Paper</a> · <a href="https://link.springer.com/chapter/10.1007/978-3-032-11477-8_12">Revised chapter</a> · <a href="#quick-start">Quick start</a> · <a href="#experiments">Experiments</a> · <a href="#citation">Citation</a>
+<a href="https://arxiv.org/abs/2407.15351">Paper</a> · <a href="https://tabzhangjx.github.io/LLMExplainer/">Project page</a> · <a href="https://link.springer.com/chapter/10.1007/978-3-032-11477-8_12">Revised chapter</a> · <a href="#quick-start">Quick start</a> · <a href="#experiments">Experiments</a> · <a href="#citation">Citation</a>
 
 </div>
 
 LLMExplainer studies how a language model can provide prior information about candidate subgraphs. A grader assigns a scalar score to each candidate. The explainer uses that score to control how much noise enters the edge mask during training.
 
 The [2024 preprint](https://arxiv.org/abs/2407.15351) was followed by the Agent4IR workshop at KDD 2025. The revised chapter appeared in 2026 as [Retrieval-Augmented Graph Explanation with LLM-Based Bayesian Inference](https://link.springer.com/chapter/10.1007/978-3-032-11477-8_12).
+
+## Interactive project page
+
+[Explore the method](https://tabzhangjx.github.io/LLMExplainer/#idea) · [Compare published results](https://tabzhangjx.github.io/LLMExplainer/#results) · [Build a command](https://tabzhangjx.github.io/LLMExplainer/#code) · [Download the comparison CSV](https://tabzhangjx.github.io/LLMExplainer/results.csv)
+
+The [CPU check](https://tabzhangjx.github.io/LLMExplainer/cpu-check.csv) pairs seeds 7, 17 and 27 for one explainer epoch. It tests the code path independently of the published benchmark. After installing the dependencies, run the [check script](examples/project_check.py) from the repository root.
+
+```bash
+python examples/project_check.py data/dataset/ba2motif.pkl
+```
+
+Save [BA-2motif.pkl](https://github.com/tabzhangjx/MixupExplainer/blob/b9fda82ce76932fcb59687e1f849768a5253e0c6/MixupExplainer/ExplanationEvaluation/datasets/pkls/BA-2motif.pkl) as `data/dataset/ba2motif.pkl`. The script checks the file digest before loading it and stores its run in a temporary directory. Both graders are local controls. Neither queries a language model.
+
+The static site lives on the [gh-pages branch](https://github.com/tabzhangjx/LLMExplainer/tree/gh-pages).
 
 ## Installation
 
