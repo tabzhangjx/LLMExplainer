@@ -1,35 +1,42 @@
 import json
-import math
 import os
+import random
 
 import numpy
-import torch
 import numpy as np
-from tqdm import tqdm
-from sklearn.metrics import roc_auc_score
-from torch_geometric.data import Data, DataLoader
-from utils.dataset_util.dataset_loaders import DatasetLoader
-from utils.dataset_util.data_utils import to_torch_graph
-from gnns.model_selector import ModelSelector
-from explainers.explainer_selector import ExplainerSelector
-from utils.wandb_logger import WandbLogger
-from utils.confidence_util.confidence_utils import save_confidence_results, load_confidence_results
-import torch_geometric as ptgeom
 import pandas as pd
-from evaluating_sub_1 import cor_matrix
-from matplotlib import pyplot as plt
-from scipy import stats
 import seaborn as sns
+import torch
+import torch_geometric as ptgeom
+from matplotlib import pyplot as plt
+from sklearn.metrics import roc_auc_score
+from tqdm import tqdm
+
+from explainers.explainer_selector import ExplainerSelector
+from gnns.model_selector import ModelSelector
+from utils.confidence_util.confidence_utils import load_confidence_results, save_confidence_results
+from utils.confidence_util.correlation import cor_matrix
+from utils.dataset_util.data_utils import to_torch_graph
+from utils.dataset_util.dataset_loaders import DatasetLoader
+from utils.paths import experiment_id
+from utils.wandb_logger import WandbLogger
 
 
 class ConfidenceEvaluator:
-    def __init__(self, dataset_name, model_name, explainer_name, loss_type='ib',
-                 seeds=None, force_run=True, save_confidence_scores=True, temps=None):
+    def __init__(
+        self,
+        dataset_name,
+        model_name,
+        explainer_name,
+        loss_type="ib",
+        seeds=None,
+        force_run=True,
+        save_confidence_scores=True,
+        temps=None,
+    ):
         # init gnn and explainer
-        if seeds is None:
-            self.seeds = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
-        if temps is None:
-            self.temps = [5.0, 1.0]
+        self.seeds = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] if seeds is None else list(seeds)
+        self.temps = [5.0, 1.0] if temps is None else temps
 
         self.n_split_folds = 10
 
@@ -42,20 +49,32 @@ class ConfidenceEvaluator:
         self.force_run = force_run
         self.save_confidence_scores = save_confidence_scores
         self.logging = False
-        if model_name == 'RegGCN':
-            self.input_type = 'dense'
+        if model_name == "RegGCN":
+            self.input_type = "dense"
         else:
-            self.input_type = 'sparse'
+            self.input_type = "sparse"
 
-        if dataset_name in ['bareg1', 'bareg2', 'crippen', 'bareg3', 'triangles', 'triangles_small']:
-            self.type = 'reg'
+        if dataset_name in [
+            "bareg1",
+            "bareg2",
+            "crippen",
+            "bareg3",
+            "triangles",
+            "triangles_small",
+        ]:
+            self.type = "reg"
         else:
-            self.type = 'cls'
+            self.type = "cls"
 
-        if dataset_name in ['syn1', 'syn2', 'syn3', 'syn4', ]:
-            self.task = 'node'
+        if dataset_name in [
+            "syn1",
+            "syn2",
+            "syn3",
+            "syn4",
+        ]:
+            self.task = "node"
         else:
-            self.task = 'graph'
+            self.task = "graph"
 
         self.dataset_loader = DatasetLoader(self.dataset_name, self.input_type, self.type)
         self.dataset_loader.task = self.task
@@ -68,29 +87,39 @@ class ConfidenceEvaluator:
 
         self.model_manager = ModelSelector(model_name, dataset_name, load_pretrain=True)
         self.model_manager.model.type = self.type
-        self.explainer_manager = ExplainerSelector(explainer_name, model_name, dataset_name, self.model_manager.model,
-                                                   self.loss_type, self.graphs, self.features)
+        self.explainer_manager = ExplainerSelector(
+            explainer_name,
+            model_name,
+            dataset_name,
+            self.model_manager.model,
+            self.loss_type,
+            self.graphs,
+            self.features,
+        )
 
         self.explainer_manager.explainer.ground_truth = self.ground_truth
 
         wandb_log = False
-        project_name = explainer_name + '_' + dataset_name + '_' + model_name
-        self.explainer_manager.explainer.wandb_logger = WandbLogger(project_name,
-                                                                    self.explainer_manager.explainer.config, wandb_log)
+        project_name = explainer_name + "_" + dataset_name + "_" + model_name
+        self.explainer_manager.explainer.wandb_logger = WandbLogger(
+            project_name, self.explainer_manager.explainer.config, wandb_log
+        )
         self.explainer_manager.explainer.total_step = 0
         pass
 
     def explain(self):
-        if self.dataset_name in ['crippen', 'benzene']:
+        if self.dataset_name in ["crippen", "benzene"]:
             self.explainer_manager.explainer.features = [torch.tensor(i) for i in self.features]
         else:
             self.explainer_manager.explainer.features = torch.tensor(np.array(self.features))
 
         self.explainer_manager.explainer.labels = torch.tensor(self.labels)
-        self.explainer_manager.explainer.graphs = to_torch_graph(self.graphs, self.explainer_manager.task)
+        self.explainer_manager.explainer.graphs = to_torch_graph(
+            self.graphs, self.explainer_manager.task
+        )
         self.explainer_manager.explainer.ground_truth = [torch.tensor(i) for i in self.ground_truth]
         # Get ground_truth for every node
-        indices = np.argwhere(self.dataset_loader.val_mask).squeeze()
+        indices = np.flatnonzero(self.dataset_loader.val_mask)
 
         # Perform the evaluation 10 times
         auc_scores = []
@@ -98,20 +127,37 @@ class ConfidenceEvaluator:
         rdd_scores = []
         nll_scores = []
 
-        folder_path = os.path.join(self.dataset_loader.data_root_path, 'results/confidence_evaluation/logs/',
-                                   self.explainer_name, self.dataset_name, self.model_name,
-                                   self.explainer_manager.explainer.serialize_configuration())
+        folder_path = os.path.join(
+            self.dataset_loader.data_root_path,
+            "results/confidence_evaluation/logs/",
+            self.explainer_name,
+            self.dataset_name,
+            self.model_name,
+            experiment_id(self.explainer_manager.explainer, self.seeds),
+        )
 
         if os.path.exists(folder_path) and not self.force_run:
-            print('already finished!')
-            return 0.0, 0.0, 0.0, 0.0, 0.0, 0.0  # self.dataset_loader.show_results(self.explainer_name, self.dataset_name, self.model_name)
+            print("already finished!")
+            return (
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+            )  # self.dataset_loader.show_results(self.explainer_name, self.dataset_name, self.model_name)
 
         if not os.path.exists(folder_path):
             os.makedirs(folder_path)
 
-        save_score_path = os.path.join(self.dataset_loader.data_root_path, 'results/confidence_evaluation/scores/',
-                                       self.explainer_name, self.dataset_name, self.model_name,
-                                       self.explainer_manager.explainer.serialize_configuration())
+        save_score_path = os.path.join(
+            self.dataset_loader.data_root_path,
+            "results/confidence_evaluation/scores/",
+            self.explainer_name,
+            self.dataset_name,
+            self.model_name,
+            experiment_id(self.explainer_manager.explainer, self.seeds),
+        )
 
         if not os.path.exists(save_score_path):
             os.makedirs(save_score_path)
@@ -120,9 +166,10 @@ class ConfidenceEvaluator:
         ca_scores = []
         loss_dict = {}
         for turn_, s in enumerate(self.seeds):
-            loss_dict[s] = {'expl_loss': [], 'conf_loss': [],'ib_loss_data': [],  'scores': []}
+            loss_dict[s] = {"expl_loss": [], "conf_loss": [], "ib_loss_data": [], "scores": []}
             print(f"Run {turn_} with seed {s}")
             # Set all seeds needed for reproducibility
+            random.seed(int(s))
             torch.manual_seed(s)
             torch.cuda.manual_seed(s)
             np.random.seed(s)
@@ -132,11 +179,15 @@ class ConfidenceEvaluator:
             record_each_epoch = True
             if record_each_epoch:
                 for e in tqdm(range(0, self.explainer_manager.explainer.epochs)):
-                    expl_loss, conf_loss = self.explainer_manager.explainer.train_1_epoch(e, indices)
-                    loss_dict[s]['expl_loss'].append([e, expl_loss])
-                    loss_dict[s]['conf_loss'].append([e, conf_loss])
+                    expl_loss, conf_loss = self.explainer_manager.explainer.train_1_epoch(
+                        e, indices
+                    )
+                    loss_dict[s]["expl_loss"].append([e, expl_loss])
+                    loss_dict[s]["conf_loss"].append([e, conf_loss])
                     try:
-                        loss_dict[s]['ib_loss_data'].append([e, self.explainer_manager.explainer.ib_loss_data])
+                        loss_dict[s]["ib_loss_data"].append(
+                            [e, self.explainer_manager.explainer.ib_loss_data]
+                        )
                     except:
                         pass
                     explanations = []
@@ -148,7 +199,7 @@ class ConfidenceEvaluator:
                     auc_score = self.evaluate_auc(y_true, y_pred)
                     y_true, y_pred = self.prepare_binary_evaluate(explanations)
                     auc_binary_score = self.evaluate_auc(y_true, y_pred)
-                    loss_dict[s]['scores'].append([e, auc_score, auc_binary_score])
+                    loss_dict[s]["scores"].append([e, auc_score, auc_binary_score])
 
             else:
                 self.explainer_manager.explainer.train()
@@ -164,16 +215,28 @@ class ConfidenceEvaluator:
 
             y_true, y_pred = self.prepare_binary_evaluate(explanations)
             auc_binary_score = self.evaluate_auc(y_true, y_pred)
-            print("auc score:", auc_score, "binary auc score:", auc_binary_score, "rdd score: ", rdd_score)
+            print(
+                "auc score:",
+                auc_score,
+                "binary auc score:",
+                auc_binary_score,
+                "rdd score: ",
+                rdd_score,
+            )
 
             scores.append([s, auc_score, rdd_score, nll_score])
 
             if self.save_confidence_scores:
-                file_name = str(s) + '_results.json'
-                save_confidence_results([s, auc_score, rdd_score, nll_score], explanations, save_path=folder_path, file_name=file_name)
+                file_name = str(s) + "_results.json"
+                save_confidence_results(
+                    [s, auc_score, rdd_score, nll_score],
+                    explanations,
+                    save_path=folder_path,
+                    file_name=file_name,
+                )
 
-                loss_dict_path = os.path.join(folder_path, 'loss_log.json')
-                with open(loss_dict_path, 'w') as f:
+                loss_dict_path = os.path.join(folder_path, "loss_log.json")
+                with open(loss_dict_path, "w") as f:
                     f.write(json.dumps(loss_dict))
 
             auc_scores.append(auc_score)
@@ -183,14 +246,26 @@ class ConfidenceEvaluator:
 
             # ca_scores.append([str(s), self.explainer_manager.explainer.confidence_auc_score])
 
-        with open(os.path.join(save_score_path, 'scores.json'), 'w') as f:
+        with open(os.path.join(save_score_path, "config.json"), "w") as file:
+            json.dump(
+                {
+                    "dataset": self.dataset_name,
+                    "model": self.model_name,
+                    "explainer": self.explainer_name,
+                    "seeds": self.seeds,
+                    "parameters": self.explainer_manager.explainer.serialize_configuration(),
+                },
+                file,
+                indent=2,
+            )
+        with open(os.path.join(save_score_path, "scores.json"), "w") as f:
             f.write(json.dumps(scores))
 
         if False:
-            ca_path = os.path.join(save_score_path, 'confidence_auc_score.json')
+            ca_path = os.path.join(save_score_path, "confidence_auc_score.json")
             if not os.path.exists(save_score_path):
                 os.makedirs(save_score_path)
-            with open(ca_path, 'w') as f:
+            with open(ca_path, "w") as f:
                 f.write(json.dumps(ca_scores))
 
         auc = np.mean(auc_scores)
@@ -204,28 +279,36 @@ class ConfidenceEvaluator:
         return auc, auc_std, binary_auc, binary_auc_std, nll, nll_std
 
     def evaluate_with_noisy(self, noisy_mod=4):
-        if self.dataset_name in ['crippen']:
+        if self.dataset_name in ["crippen"]:
             self.explainer_manager.explainer.features = [torch.tensor(i) for i in self.features]
         else:
             self.explainer_manager.explainer.features = torch.tensor(self.features)
 
         self.explainer_manager.explainer.labels = torch.tensor(self.labels)
-        self.explainer_manager.explainer.graphs = to_torch_graph(self.graphs, self.explainer_manager.task)
+        self.explainer_manager.explainer.graphs = to_torch_graph(
+            self.graphs, self.explainer_manager.task
+        )
         self.explainer_manager.explainer.ground_truth = [torch.tensor(i) for i in self.ground_truth]
 
         # Get ground_truth for every node
-        indices = np.argwhere(self.dataset_loader.val_mask).squeeze()
+        indices = np.flatnonzero(self.dataset_loader.val_mask)
 
-        save_score_path = os.path.join(self.dataset_loader.data_root_path, 'results/confidence_evaluation/scores/',
-                                       self.explainer_name, self.dataset_name, self.model_name,
-                                       self.explainer_manager.explainer.serialize_configuration())
+        save_score_path = os.path.join(
+            self.dataset_loader.data_root_path,
+            "results/confidence_evaluation/scores/",
+            self.explainer_name,
+            self.dataset_name,
+            self.model_name,
+            experiment_id(self.explainer_manager.explainer, self.seeds),
+        )
 
         scores = []
         ca_scores = []
-        print('noisy mod: ', noisy_mod)
+        print("noisy mod: ", noisy_mod)
         for turn_, s in enumerate(self.seeds):
             print(f"Run {turn_} with seed {s}")
             # Set all seeds needed for reproducibility
+            random.seed(int(s))
             torch.manual_seed(s)
             torch.cuda.manual_seed(s)
             np.random.seed(s)
@@ -233,7 +316,7 @@ class ConfidenceEvaluator:
             self.explainer_manager.explainer.prepare(indices)
 
             explanations = []
-            print('Adding noisy...')
+            print("Adding noisy...")
             for idx in tqdm(indices, disable=(not self.logging)):
                 graph, expl = self.explainer_manager.explainer.explain_with_noisy(idx, noisy_mod)
                 explanations.append((idx, graph, expl))
@@ -251,12 +334,14 @@ class ConfidenceEvaluator:
             ca_scores.append([str(s), auc, self.explainer_manager.explainer.confidence_auc_score])
 
             if True:
-                ca_path = os.path.join(save_score_path, 'noisy_confidence_auc_score_'+str(noisy_mod)+'_0.json')
+                ca_path = os.path.join(
+                    save_score_path, "noisy_confidence_auc_score_" + str(noisy_mod) + "_0.json"
+                )
                 if not os.path.exists(save_score_path):
                     os.makedirs(save_score_path)
-                with open(ca_path, 'w') as f:
+                with open(ca_path, "w") as f:
                     f.write(json.dumps(ca_scores))
-                print('save noisy auc score at ', ca_path)
+                print("save noisy auc score at ", ca_path)
         return
 
     def prepare_evaluate(self, explanations):
@@ -266,17 +351,19 @@ class ConfidenceEvaluator:
             graph = graph_.detach().numpy()
             expl = expl_.detach().numpy()
             ground_truth = self.dataset_loader.edge_ground_truth[idx]
-            if self.task == 'node':
+            if self.task == "node":
                 for i in range(0, expl.shape[0]):
                     ground_truth_graph = self.dataset_loader.graphs.numpy()
                     ground_truth = self.dataset_loader.edge_ground_truth
                     pair = graph.T[i]
 
-                    a = (ground_truth_graph.T == pair)
+                    a = ground_truth_graph.T == pair
                     a = a.all(axis=1)
                     idx_edge = np.where(a)
                     idx_edge = idx_edge[0]
-                    idx_edge_rev = np.where((ground_truth_graph.T == [pair[1], pair[0]]).all(axis=1))[0]
+                    idx_edge_rev = np.where(
+                        (ground_truth_graph.T == [pair[1], pair[0]]).all(axis=1)
+                    )[0]
 
                     # If any of the edges is in the ground truth set, the edge should be in the explanation
                     gt = ground_truth[idx_edge] + ground_truth[idx_edge_rev]
@@ -289,7 +376,9 @@ class ConfidenceEvaluator:
                 continue
             for edge_idx in range(0, expl.shape[0]):  # Consider every edge in the ground truth
                 edge_ = graph.T[edge_idx]
-                if edge_[0] == edge_[1]:  # We dont consider self loops for our evaluation (Needed for Ba2Motif)
+                if (
+                    edge_[0] == edge_[1]
+                ):  # We dont consider self loops for our evaluation (Needed for Ba2Motif)
                     continue
                 # Retrieve predictions and ground truth
                 y_pred.append(expl[edge_idx])
@@ -328,17 +417,19 @@ class ConfidenceEvaluator:
             graph = graph_.detach().numpy()
             expl = expl_.detach().numpy()
 
-            if self.task == 'node':
+            if self.task == "node":
                 threshold = 0
                 ground_truth_graph = self.dataset_loader.graphs.numpy()
                 ground_truth = self.dataset_loader.edge_ground_truth
                 for i in range(0, expl.shape[0]):
                     pair = graph.T[i]
-                    a = (ground_truth_graph.T == pair)
+                    a = ground_truth_graph.T == pair
                     a = a.all(axis=1)
                     idx_edge = np.where(a)
                     idx_edge = idx_edge[0]
-                    idx_edge_rev = np.where((ground_truth_graph.T == [pair[1], pair[0]]).all(axis=1))[0]
+                    idx_edge_rev = np.where(
+                        (ground_truth_graph.T == [pair[1], pair[0]]).all(axis=1)
+                    )[0]
                     # If any of the edges is in the ground truth set, the edge should be in the explanation
                     # tmp = ground_truth[idx_edge].item() + ground_truth[idx_edge_rev].item()
                     if ground_truth[idx_edge].item() or ground_truth[idx_edge_rev].item():
@@ -353,16 +444,18 @@ class ConfidenceEvaluator:
             binary_expl = numpy.zeros(expl.shape[0])
             binary_expl[ind] = 1.0
 
-            if self.task == 'node':
+            if self.task == "node":
                 ground_truth_graph = self.dataset_loader.graphs.numpy()
                 ground_truth = self.dataset_loader.edge_ground_truth
                 for i in range(0, expl.shape[0]):
                     pair = graph.T[i]
-                    a = (ground_truth_graph.T == pair)
+                    a = ground_truth_graph.T == pair
                     a = a.all(axis=1)
                     idx_edge = np.where(a)
                     idx_edge = idx_edge[0]
-                    idx_edge_rev = np.where((ground_truth_graph.T == [pair[1], pair[0]]).all(axis=1))[0]
+                    idx_edge_rev = np.where(
+                        (ground_truth_graph.T == [pair[1], pair[0]]).all(axis=1)
+                    )[0]
 
                     # If any of the edges is in the ground truth set, the edge should be in the explanation
                     gt = ground_truth[idx_edge] + ground_truth[idx_edge_rev]
@@ -375,7 +468,9 @@ class ConfidenceEvaluator:
                 continue
             for edge_idx in range(0, expl.shape[0]):  # Consider every edge in the ground truth
                 edge_ = graph.T[edge_idx]
-                if edge_[0] == edge_[1]:  # We dont consider self loops for our evaluation (Needed for Ba2Motif)
+                if (
+                    edge_[0] == edge_[1]
+                ):  # We dont consider self loops for our evaluation (Needed for Ba2Motif)
                     continue
                 # Retrieve predictions and ground truth
                 y_pred.append(binary_expl[edge_idx])
@@ -478,14 +573,19 @@ class ConfidenceEvaluator:
         return self.explain()
 
     def evaluating(self):
-        folder_path = os.path.join(self.dataset_loader.data_root_path, 'results/confidence_evaluation/intervals/',
-                                   self.explainer_name, self.dataset_name, self.model_name,
-                                   self.explainer_manager.explainer.serialize_configuration())
+        folder_path = os.path.join(
+            self.dataset_loader.data_root_path,
+            "results/confidence_evaluation/intervals/",
+            self.explainer_name,
+            self.dataset_name,
+            self.model_name,
+            experiment_id(self.explainer_manager.explainer, self.seeds),
+        )
 
         alpha = 0.5
         ci_s = []
         for s in range(self.n_split_folds - 1):
-            file_name = str(s) + '_results.json'
+            file_name = str(s) + "_results.json"
             data = load_confidence_results(folder_path, file_name)
             seed = data[0]
             auc_score, rdd_score, nll_score = data[1], data[2], data[3]
@@ -504,14 +604,14 @@ class ConfidenceEvaluator:
                 temp = scores[key]
                 a_bound = np.quantile(temp, alpha / 2)
                 b_bound = np.quantile(temp, 1 - (alpha / 2))
-                confidence_interval.append(abs(a_bound-b_bound))
+                confidence_interval.append(abs(a_bound - b_bound))
 
             ci = np.mean(confidence_interval)
             ci_s.append(ci)
         ci_mean = np.mean(ci_s)
         ci_std = np.std(ci_s)
         print(self.dataset_name, self.model_name, self.explainer_name)
-        print('confidence interval, mean: ', ci_mean, ', std: ', ci_std)
+        print("confidence interval, mean: ", ci_mean, ", std: ", ci_std)
 
         """
         [1, 1, 0]
@@ -522,16 +622,18 @@ class ConfidenceEvaluator:
         pass
 
     def evaluate_confident_interval(self):
-        if self.dataset_name in ['crippen', 'benzene']:
+        if self.dataset_name in ["crippen", "benzene"]:
             self.explainer_manager.explainer.features = [torch.tensor(i) for i in self.features]
         else:
             self.explainer_manager.explainer.features = torch.tensor(self.features)
 
         self.explainer_manager.explainer.labels = torch.tensor(self.labels)
-        self.explainer_manager.explainer.graphs = to_torch_graph(self.graphs, self.explainer_manager.task)
+        self.explainer_manager.explainer.graphs = to_torch_graph(
+            self.graphs, self.explainer_manager.task
+        )
         self.explainer_manager.explainer.ground_truth = [torch.tensor(i) for i in self.ground_truth]
         # Get ground_truth for every node
-        indices = np.argwhere(self.dataset_loader.val_mask).squeeze()
+        indices = np.flatnonzero(self.dataset_loader.val_mask)
         test_indices = np.argwhere(self.dataset_loader.test_mask).squeeze()
         # Perform the evaluation 10 times
         # indices.extend(test_indices)
@@ -541,12 +643,17 @@ class ConfidenceEvaluator:
         rdd_scores = []
         nll_scores = []
 
-        folder_path = os.path.join(self.dataset_loader.data_root_path, 'results/confidence_evaluation/intervals/',
-                                   self.explainer_name, self.dataset_name, self.model_name,
-                                   self.explainer_manager.explainer.serialize_configuration())
+        folder_path = os.path.join(
+            self.dataset_loader.data_root_path,
+            "results/confidence_evaluation/intervals/",
+            self.explainer_name,
+            self.dataset_name,
+            self.model_name,
+            experiment_id(self.explainer_manager.explainer, self.seeds),
+        )
 
         if os.path.exists(folder_path) and not self.force_run:
-            print('already finished!')
+            print("already finished!")
             return
             # self.dataset_loader.show_results(self.explainer_name, self.dataset_name, self.model_name)
 
@@ -567,7 +674,7 @@ class ConfidenceEvaluator:
             full_len = len(indices)
             red_len = len(indices) % n_split_folds
             re_indices = indices[-red_len:]
-            indices = indices[:full_len-red_len]
+            indices = indices[: full_len - red_len]
 
             n_indices = np.split(indices, n_split_folds)
             test_indices = n_indices[-1]
@@ -597,8 +704,13 @@ class ConfidenceEvaluator:
             auc_binary_score = self.evaluate_auc(y_true, y_pred)
 
             if self.save_confidence_scores:
-                file_name = str(s) + '_results.json'
-                save_confidence_results([s, auc_score, rdd_score, nll_score], explanations, save_path=folder_path, file_name=file_name)
+                file_name = str(s) + "_results.json"
+                save_confidence_results(
+                    [s, auc_score, rdd_score, nll_score],
+                    explanations,
+                    save_path=folder_path,
+                    file_name=file_name,
+                )
 
             auc_scores.append(auc_score)
             binary_auc_scores.append(auc_binary_score)
@@ -614,37 +726,59 @@ class ConfidenceEvaluator:
         nll = np.mean(nll_scores)
         nll_std = np.std(nll_scores)
 
-        print("auc score:", auc, auc_std, "binary auc score:", binary_auc, binary_auc_std, "rdd score: ", rdd, rdd_std)
+        print(
+            "auc score:",
+            auc,
+            auc_std,
+            "binary auc score:",
+            binary_auc,
+            binary_auc_std,
+            "rdd score: ",
+            rdd,
+            rdd_std,
+        )
         return auc, auc_std, rdd, rdd_std, nll, nll_std
         pass
 
     def evaluate_acc_nll_coefficient(self):
-        if self.dataset_name in ['crippen']:
+        if self.dataset_name in ["crippen"]:
             self.explainer_manager.explainer.features = [torch.tensor(i) for i in self.features]
         else:
             self.explainer_manager.explainer.features = torch.tensor(self.features)
 
         self.explainer_manager.explainer.labels = torch.tensor(self.labels)
-        self.explainer_manager.explainer.graphs = to_torch_graph(self.graphs, self.explainer_manager.task)
+        self.explainer_manager.explainer.graphs = to_torch_graph(
+            self.graphs, self.explainer_manager.task
+        )
 
         # Get ground_truth for every node
-        indices = np.argwhere(self.dataset_loader.val_mask).squeeze()
+        indices = np.flatnonzero(self.dataset_loader.val_mask)
 
         # Perform the evaluation 10 times
         auc_scores = []
         rdd_scores = []
         nll_scores = []
 
-        folder_path = os.path.join(self.dataset_loader.data_root_path, 'results/confidence_evaluation/logs/',
-                                   self.explainer_name, self.dataset_name, self.model_name,
-                                   self.explainer_manager.explainer.serialize_configuration())
+        folder_path = os.path.join(
+            self.dataset_loader.data_root_path,
+            "results/confidence_evaluation/logs/",
+            self.explainer_name,
+            self.dataset_name,
+            self.model_name,
+            experiment_id(self.explainer_manager.explainer, self.seeds),
+        )
 
         if not os.path.exists(folder_path):
             os.makedirs(folder_path)
 
-        save_score_path = os.path.join(self.dataset_loader.data_root_path, 'results/confidence_evaluation/scores/',
-                                       self.explainer_name, self.dataset_name, self.model_name,
-                                       self.explainer_manager.explainer.serialize_configuration())
+        save_score_path = os.path.join(
+            self.dataset_loader.data_root_path,
+            "results/confidence_evaluation/scores/",
+            self.explainer_name,
+            self.dataset_name,
+            self.model_name,
+            experiment_id(self.explainer_manager.explainer, self.seeds),
+        )
 
         if not os.path.exists(save_score_path):
             os.makedirs(save_score_path)
@@ -653,13 +787,15 @@ class ConfidenceEvaluator:
         for turn_, s in enumerate(self.seeds):
             self.explainer_manager.explainer.prepare(indices)
             scores[int(s)] = {}
-            file_name = str(s) + '_results.json'
+            file_name = str(s) + "_results.json"
             data = load_confidence_results(save_path=folder_path, file_name=file_name)
             expl_data = data[4]
             expl_data = {i[0]: i[1] for i in expl_data}
             for idx in tqdm(indices, disable=(not self.logging)):
                 explanations = []
-                graph = ptgeom.utils.k_hop_subgraph(int(idx), 3, self.explainer_manager.explainer.graphs)[1]
+                graph = ptgeom.utils.k_hop_subgraph(
+                    int(idx), 3, self.explainer_manager.explainer.graphs
+                )[1]
                 expl = expl_data[idx]
                 graph = torch.tensor(graph).clone()
                 expl = torch.tensor(expl).clone()
@@ -681,28 +817,28 @@ class ConfidenceEvaluator:
 
                 scores[int(s)][idx.tolist()] = [auc_score, rdd_score, nll_score]
 
-        with open(os.path.join(save_score_path, 'auc_nll_coefficient_scores.json'), 'w') as f:
+        with open(os.path.join(save_score_path, "auc_nll_coefficient_scores.json"), "w") as f:
             f.write(json.dumps(scores))
 
         data = {
-            '$AUC$': auc_scores,
-            '$LL$': nll_scores,
-            '$RDD$': rdd_scores,
+            "$AUC$": auc_scores,
+            "$LL$": nll_scores,
+            "$RDD$": rdd_scores,
         }
 
         df = pd.DataFrame(data)
         df = df.iloc[1:]
-        plt.rcParams.update({'font.size': 22})
+        plt.rcParams.update({"font.size": 22})
         # with regression
         sns.pairplot(df, kind="reg")
-        plt.savefig("correlation"+'_'+self.dataset_name+'_'+self.explainer_name+".png")
+        plt.savefig("correlation" + "_" + self.dataset_name + "_" + self.explainer_name + ".png")
 
-        plt.rcParams.update({'font.size': 15})
+        plt.rcParams.update({"font.size": 15})
         # sns.set(font_scale=1.25)
         # sns.set_context("talk")
         sns.set_context("notebook", font_scale=1.5, rc={"lines.linewidth": 2.0})
 
-        g = cor_matrix(df, self.dataset_name+'_'+self.explainer_name)
+        g = cor_matrix(df, self.dataset_name + "_" + self.explainer_name)
 
         auc = np.mean(auc_scores)
         auc_std = np.std(auc_scores)
@@ -713,9 +849,14 @@ class ConfidenceEvaluator:
         return auc, auc_std, rdd, rdd_std, nll, nll_std
 
     def show_results(self):
-        folder_path = os.path.join(self.dataset_loader.data_root_path, 'results/confidence_evaluation/logs/',
-                                   self.explainer_name, self.dataset_name, self.model_name,
-                                   self.explainer_manager.explainer.serialize_configuration())
+        folder_path = os.path.join(
+            self.dataset_loader.data_root_path,
+            "results/confidence_evaluation/logs/",
+            self.explainer_name,
+            self.dataset_name,
+            self.model_name,
+            experiment_id(self.explainer_manager.explainer, self.seeds),
+        )
         auc_scores = []
         re_auc_scores = []
         # binary_auc_scores = []
@@ -726,7 +867,7 @@ class ConfidenceEvaluator:
         ece_scores = []
         re_ece_scores = []
         for s in self.seeds:
-            file_name = str(s) + '_results.json'
+            file_name = str(s) + "_results.json"
             data = load_confidence_results(folder_path, file_name)
             # auc_score, rdd_score, nll_score = data[1], data[2], data[3]
             explanations = data[4]
@@ -738,8 +879,8 @@ class ConfidenceEvaluator:
                 preds.extend(explanations[i][1])
                 gts.extend(ground_truth[idx])
                 if i == 0 and False:
-                    print('idx: ', idx)
-                    print('auc: ', self.evaluate_auc(gts, preds))
+                    print("idx: ", idx)
+                    print("auc: ", self.evaluate_auc(gts, preds))
                     print(explanations[i][1])
                     print(ground_truth[idx])
             auc_score = self.evaluate_auc(gts, preds)
@@ -803,10 +944,19 @@ class ConfidenceEvaluator:
         try:
             self.evaluating()
         except:
-            print('confidence interval not available...\n')
+            print("confidence interval not available...\n")
 
-        return {"auc": auc, "auc_std": auc_std, "nll": nll, "nll_std": nll_std,
-                "biers": biers, "biers_std": biers_std, "ece": ece, "ece_std": ece_std}
+        return {
+            "auc": auc,
+            "auc_std": auc_std,
+            "nll": nll,
+            "nll_std": nll_std,
+            "biers": biers,
+            "biers_std": biers_std,
+            "ece": ece,
+            "ece_std": ece_std,
+        }
+
 
 def main():
     # confident_eva = ConfidenceEvaluator()
@@ -817,43 +967,43 @@ def main():
     # each element in target has to have 0 <= value < C
     target = torch.tensor([1, 0, 4])
     output = loss(m(input), target)
-    print('0:')
+    print("0:")
     print(output)
 
-    print('1:')
-    input = torch.tensor([[1., 0., 0., 0., 0.],
-                          [1., 0., 0., 0., 0.],
-                          [0., 0., 0., 0., 1.]])
+    print("1:")
+    input = torch.tensor(
+        [[1.0, 0.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 1.0]]
+    )
     output = loss(input, target)
     print(output)
     print(m(input))
     output = loss(m(input), target)
     print(output)
 
-    print('2:')
-    input = torch.tensor([[0., 1., 0., 0., 0.],
-                          [1., 0., 0., 0., 0.],
-                          [0., 0., 0., 0., 1.]])
+    print("2:")
+    input = torch.tensor(
+        [[0.0, 1.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 1.0]]
+    )
     output = loss(input, target)
     print(output)
     print(m(input))
     output = loss(m(input), target)
     print(output)
 
-    print('3:')
-    input = torch.tensor([[0., 0.9, 0.1, 0., 0.],
-                          [1., 0., 0., 0., 0.],
-                          [0., 0., 0., 0., 1.]])
+    print("3:")
+    input = torch.tensor(
+        [[0.0, 0.9, 0.1, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 1.0]]
+    )
     output = loss(input, target)
     print(output)
     print(m(input))
     output = loss(m(input), target)
     print(output)
 
-    print('4:')
-    input = torch.tensor([[0., 0., 1., 0., 0.],
-                          [0., 0., 0., 1., 0.],
-                          [0.9, 0., 0., 0., 0.1]])
+    print("4:")
+    input = torch.tensor(
+        [[0.0, 0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0, 0.0], [0.9, 0.0, 0.0, 0.0, 0.1]]
+    )
     output = loss(input, target)
     print(output)
     print(m(input))
@@ -869,5 +1019,5 @@ def main():
     pass
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

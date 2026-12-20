@@ -1,3 +1,4 @@
+from utils.paths import data_dir
 import random
 import numpy as np
 import pickle as pkl
@@ -292,6 +293,5 @@ if __name__ == '__main__':
     # save_ba_reg(data, './dataset/BA-Reg2.pkl', nodes=120)
 
     data_llm = build_ba2motif_llm()
-    save_ba_llm(data_llm, '/Users/jiaxingzhang/Desktop/Lab/prompt_learning/XAI_LLM/XAIG_LLM_as_Grader/data/dataset/ba2motif_llm.pkl')
+    save_ba_llm(data_llm, str(data_dir() / "dataset/ba2motif_llm.pkl"))
     pass
-

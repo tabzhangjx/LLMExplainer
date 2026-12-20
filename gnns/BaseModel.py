@@ -31,6 +31,5 @@ class BaseModel(torch.nn.Module):
         if self.type == 'reg':
             return self.mape(y_pred, y)
         elif self.type == 'cls':
-            y_pred = y_pred.squeeze()
-            return self.cross_entropy(y_pred, y)
+            return self.cross_entropy(y_pred, y.reshape(-1).long())
             # return self.mse_loss(y_pred, y)

@@ -1,3 +1,4 @@
+from utils.paths import data_dir
 import json
 import os
 
@@ -12,49 +13,7 @@ from utils.explaining import MainExplainer
 from utils.embedding_evaluating import MainEvaluator
 from utils.sub_evaluating_1 import SubEvaluator_1
 
-torch.manual_seed(42)
-torch.cuda.manual_seed(42)
-np.random.seed(42)
-
-_explainer = 'GNNE'
-
-
-def corrfunc(x, y, **kws):
-    r, p = stats.pearsonr(x, y)
-    p_stars = ''
-    if p <= 0.05:
-        p_stars = '*'
-    if p <= 0.01:
-        p_stars = '**'
-    if p <= 0.001:
-        p_stars = '***'
-    ax = plt.gca()
-    ax.annotate('r = {:.2f} '.format(r) + p_stars,
-              xy=(0.05, 0.8), xycoords=ax.transAxes)
-
-
-def annotate_colname(x, **kws):
-    ax = plt.gca()
-    ax.annotate(x.name, xy=(0.05, 0.9), xycoords=ax.transAxes,
-              fontweight='bold', fontsize=20)
-
-
-def cor_matrix(df, dataset):
-    g = sns.PairGrid(df, palette=['red'])
-    # Use normal regplot as `lowess=True` doesn't provide CIs.
-    g.map_upper(sns.regplot, scatter_kws={'s':10})
-    g.map_diag(sns.distplot)
-    # g.map_diag(annotate_colname)
-    g.map_lower(sns.kdeplot)  # , cmap='Blues_d')
-    g.map_lower(corrfunc)
-    # Remove axis labels, as they're in the diagonals.
-    # for ax in g.axes.flatten():
-    #     ax.set_ylim(-1, 1)
-    #     # ax.set_xlabel('')
-    g.fig.subplots_adjust(wspace=0, hspace=0)
-    plt.savefig("corr_"+dataset+".png")
-    return g
-
+from utils.confidence_util.correlation import cor_matrix
 
 def evaluate_1():
     datasets = ['bareg1', 'bareg2', 'crippen', 'triangles', 'triangles_small']
@@ -88,7 +47,7 @@ def evaluate_1():
         plt.ylabel('regression value')
         plt.legend()
         t += 1
-        path = '/Users/jiaxingzhang/Desktop/Lab/XAI_GNN/XAIG_REG/data/results/figs'
+        path = str(data_dir() / "results/figs")
         fp = os.path.join(path, 'sub_1_' + dataset + '.png')
         plt.tight_layout()
         plt.savefig(fp, transparent=True, bbox_inches='tight', pad_inches=0)
@@ -137,9 +96,9 @@ def evaluate_2():
 
         data = {
             '$Y$': y,
-            '$\Delta(f(G), Y)$': dy1,
-            '$\Delta(f(G^*), Y)$': dy2,
-            '$\Delta(f(G), f(G^*))$': dy3,
+            r'$\Delta(f(G), Y)$': dy1,
+            r'$\Delta(f(G^*), Y)$': dy2,
+            r'$\Delta(f(G), f(G^*))$': dy3,
         }
 
         df = pd.DataFrame(data)
@@ -172,7 +131,7 @@ def evaluate_2():
         plt.ylabel('regression value')
         plt.legend()
         t += 1
-        path = '/Users/jiaxingzhang/Desktop/Lab/XAI_GNN/XAIG_REG/data/results/figs'
+        path = str(data_dir() / "results/figs")
         fp = os.path.join(path, 'sub_1_' + dataset + '.png')
         plt.tight_layout()
         plt.savefig(fp, transparent=True, bbox_inches='tight', pad_inches=0)

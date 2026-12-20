@@ -1,27 +1,38 @@
 import json
-import math
 import os
-import numpy
-import torch
+import random
+
 import numpy as np
-from tqdm import tqdm
+import torch
 from sklearn.metrics import roc_auc_score
-from utils.dataset_util.dataset_loaders import DatasetLoader
-from utils.dataset_util.data_utils import to_torch_graph
-from gnns.model_selector import ModelSelector
+from tqdm import tqdm
+
 from explainers.explainer_selector import ExplainerSelector
+from gnns.model_selector import ModelSelector
+from utils.dataset_util.data_utils import to_torch_graph
+from utils.dataset_util.dataset_loaders import DatasetLoader
+from utils.paths import experiment_id
 from utils.wandb_logger import WandbLogger
 
 
 class LLMExplaining(object):
-    def __init__(self, dataset_name, model_name, explainer_name, wandb_log=False, loss_type='ib',
-                 sample_bias=0.0, thres_snip=5, thres_min=-1
-                 , temps=None, seeds=None, save_explaining_results=True, force_run=False):
-
-        if seeds is None:
-            self.seeds = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
-        if temps is None:
-            self.temps = [5.0, 1.0]
+    def __init__(
+        self,
+        dataset_name,
+        model_name,
+        explainer_name,
+        wandb_log=False,
+        loss_type="ib",
+        sample_bias=0.0,
+        thres_snip=5,
+        thres_min=-1,
+        temps=None,
+        seeds=None,
+        save_explaining_results=True,
+        force_run=False,
+    ):
+        self.seeds = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] if seeds is None else list(seeds)
+        self.temps = [5.0, 1.0] if temps is None else temps
 
         self.dataset_name = dataset_name
         self.model_name = model_name
@@ -33,20 +44,32 @@ class LLMExplaining(object):
         self.force_run = force_run
         self.save_explaining_results = save_explaining_results
 
-        if model_name == 'RegGCN':
-            self.input_type = 'dense'
+        if model_name == "RegGCN":
+            self.input_type = "dense"
         else:
-            self.input_type = 'sparse'
+            self.input_type = "sparse"
 
-        if dataset_name in ['bareg1', 'bareg2', 'crippen', 'bareg3', 'triangles', 'triangles_small']:
-            self.type = 'reg'
+        if dataset_name in [
+            "bareg1",
+            "bareg2",
+            "crippen",
+            "bareg3",
+            "triangles",
+            "triangles_small",
+        ]:
+            self.type = "reg"
         else:
-            self.type = 'cls'
+            self.type = "cls"
 
-        if dataset_name in ['syn1', 'syn2', 'syn3', 'syn4', ]:
-            self.task = 'node'
+        if dataset_name in [
+            "syn1",
+            "syn2",
+            "syn3",
+            "syn4",
+        ]:
+            self.task = "node"
         else:
-            self.task = 'graph'
+            self.task = "graph"
 
         self.dataset_loader = DatasetLoader(self.dataset_name, self.input_type, self.type)
         self.dataset_loader.task = self.task
@@ -59,44 +82,59 @@ class LLMExplaining(object):
 
         self.model_manager = ModelSelector(model_name, dataset_name, load_pretrain=True)
         self.model_manager.model.type = self.type
-        self.explainer_manager = ExplainerSelector(explainer_name, model_name, dataset_name, self.model_manager.model,
-                                                   self.loss_type, self.graphs, self.features)
-        project_name = explainer_name + '_' + dataset_name + '_' + model_name
-        self.explainer_manager.explainer.wandb_logger = WandbLogger(project_name, self.explainer_manager.explainer.config, wandb_log)
+        self.explainer_manager = ExplainerSelector(
+            explainer_name,
+            model_name,
+            dataset_name,
+            self.model_manager.model,
+            self.loss_type,
+            self.graphs,
+            self.features,
+        )
+        project_name = explainer_name + "_" + dataset_name + "_" + model_name
+        self.explainer_manager.explainer.wandb_logger = WandbLogger(
+            project_name, self.explainer_manager.explainer.config, wandb_log
+        )
         self.explainer_manager.explainer.total_step = 0
 
-    def grade_explanation(self, explanation, ground_truth):
-        pass
-
     def explain(self):
-        if self.dataset_name in ['crippen', 'flca', 'benzene', 'alca']:
+        if self.dataset_name in ["crippen", "flca", "benzene", "alca"]:
             self.explainer_manager.explainer.features = [torch.tensor(i) for i in self.features]
         else:
-            self.explainer_manager.explainer.features = torch.tensor(self.features)
+            self.explainer_manager.explainer.features = torch.tensor(np.asarray(self.features))
 
         self.explainer_manager.explainer.labels = torch.tensor(self.labels)
-        self.explainer_manager.explainer.graphs = to_torch_graph(self.graphs, self.explainer_manager.task)
+        self.explainer_manager.explainer.graphs = to_torch_graph(
+            self.graphs, self.explainer_manager.task
+        )
         self.explainer_manager.explainer.ground_truth = [torch.tensor(i) for i in self.ground_truth]
 
         # Get ground_truth for every node
-        indices = np.argwhere(self.dataset_loader.val_mask).squeeze()
+        indices = np.flatnonzero(self.dataset_loader.val_mask)
         if self.logging:
             self.seeds = [0, 1, 2]
             indices = indices[:10]
         # Perform the evaluation 10 times
-        auc_scores = []
-        rdd_scores = []
+        folder_path = os.path.join(
+            self.dataset_loader.data_root_path,
+            "results/confidence_evaluation/logs/",
+            self.explainer_name,
+            self.dataset_name,
+            self.model_name,
+            experiment_id(self.explainer_manager.explainer, self.seeds),
+        )
 
-        folder_path = os.path.join(self.dataset_loader.data_root_path, 'results/confidence_evaluation/logs/',
-                                   self.explainer_name, self.dataset_name, self.model_name,
-                                   self.explainer_manager.explainer.serialize_configuration())
+        save_score_path = os.path.join(
+            self.dataset_loader.data_root_path,
+            "results/scores/",
+            self.explainer_name,
+            self.dataset_name,
+            self.model_name,
+            experiment_id(self.explainer_manager.explainer, self.seeds),
+        )
 
-        save_score_path = os.path.join(self.dataset_loader.data_root_path, 'results/scores/',
-                                       self.explainer_name, self.dataset_name, self.model_name,
-                                       self.explainer_manager.explainer.serialize_configuration())
-
-        if os.path.exists(save_score_path) and not self.force_run:
-            print('already finished!')
+        if os.path.isfile(os.path.join(save_score_path, "scores.json")) and not self.force_run:
+            print("already finished!")
             return self.show_results()
 
         if not os.path.exists(save_score_path):
@@ -107,82 +145,85 @@ class LLMExplaining(object):
         for turn_, s in enumerate(self.seeds):
             print(f"Run {turn_} with seed {s}")
             # Set all seeds needed for reproducibility
+            random.seed(int(s))
             torch.manual_seed(s)
             torch.cuda.manual_seed(s)
             np.random.seed(s)
 
-            self.explainer_manager.explainer.prepare(indices)
-            self.explainer_manager.explainer.dataset_name = self.dataset_name
-            self.explainer_manager.explainer.train_res_dict = {}
-            score_dict = {}
-            record_each_epoch = True
-            if record_each_epoch:
-                for e in tqdm(range(0, self.explainer_manager.explainer.epochs)):
-                    loss = self.explainer_manager.explainer.train_1_epoch(e, indices)
-                    explanations = []
-                    for idx in tqdm(indices, disable=(not self.logging)):
-                        graph, expl = self.explainer_manager.explainer.explain(idx)
-                        explanations.append((idx, graph, expl))
-                    self.explainer_manager.explainer.train_res_dict[e] = {'e': e, 'explanations': explanations,
-                                                                          'train_loss': loss}
-                    y_true, y_pred = self.prepare_evaluate(explanations)
-                    auc_score = self.evaluate_auc(y_true, y_pred)
-                    llm_score = 0
-                    for i in range(0, len(explanations)):
-                        idx, graph, expl = explanations[i]
-                        y_true = self.explainer_manager.explainer.ground_truth[idx]
-                        llm_score += self.explainer_manager.explainer.grade_explanation(expl, y_true)
-                    llm_score = llm_score / len(explanations)
-                    score_dict[e] = {'auc': auc_score, 'llm': llm_score, 'train_loss': loss}
-                    # print("auc score:", auc_score, "llm score: ", llm_score, "train loss: ", loss)
-            else:
-                self.explainer_manager.explainer.train(indices)
-
-            explanations = []
-            for idx in tqdm(indices, disable=(not self.logging)):
-                graph, expl = self.explainer_manager.explainer.explain(idx)
-                explanations.append((idx, graph, expl))
-
-            self.explainer_manager.explainer.train_res_dict[self.explainer_manager.explainer.epochs-1]['explanations'] = explanations
-
-            if record_each_epoch:
-                file_name = str(s) + '_exp_results_by_epoch.json'
-                save_path = folder_path
-                for _, key in enumerate(self.explainer_manager.explainer.train_res_dict):
-                    self.explainer_manager.explainer.train_res_dict[key]['explanations'] = \
-                        [[int(key), i[1].detach().numpy().tolist(), i[2].detach().numpy().tolist()] for i in
-                         self.explainer_manager.explainer.train_res_dict[key]['explanations']]
-                if not os.path.exists(save_path):
-                    os.makedirs(save_path)
-                path = os.path.join(save_path, file_name)
-                with open(path, 'w') as f:
-                    f.write(json.dumps(self.explainer_manager.explainer.train_res_dict))
-
-                score_dict_file_name = str(s) + '_score_dict_by_epoch.json'
-                path = os.path.join(save_path, score_dict_file_name)
-                with open(path, 'w') as f:
-                    f.write(json.dumps(score_dict))
-
-            if False:
-                file_name = str(s) + '_exp_results_training.json'
-                save_path = folder_path
-                if not os.path.exists(save_path):
-                    os.makedirs(save_path)
-                path = os.path.join(save_path, file_name)
-                with open(path, 'w') as f:
-                    f.write(json.dumps(self.explainer_manager.explainer.train_res_dict))
-
+            explainer = self.explainer_manager.explainer
+            explainer.prepare(indices)
+            explainer.dataset_name = self.dataset_name
+            explanations, auc_score = self._fit_and_record(indices, folder_path, s)
             y_true, y_pred = self.prepare_evaluate(explanations)
-            auc_score = self.evaluate_auc(y_true, y_pred)
             rdd_score = self.evaluate_rdd(y_true, y_pred)
             print("auc score:", auc_score, "rdd score: ", rdd_score)
 
             scores.append([s, auc_score, rdd_score])
 
-        with open(os.path.join(save_score_path, 'scores.json'), 'w') as f:
+        with open(os.path.join(save_score_path, "config.json"), "w") as file:
+            json.dump(
+                {
+                    "dataset": self.dataset_name,
+                    "model": self.model_name,
+                    "explainer": self.explainer_name,
+                    "seeds": self.seeds,
+                    "parameters": self.explainer_manager.explainer.serialize_configuration(),
+                },
+                file,
+                indent=2,
+            )
+        with open(os.path.join(save_score_path, "scores.json"), "w") as f:
             f.write(json.dumps(scores))
 
         return self.show_results()
+
+    def _fit_and_record(self, indices, directory, seed):
+        """Write each epoch immediately so memory does not grow with the epoch count."""
+        from pathlib import Path
+
+        folder = Path(directory)
+        folder.mkdir(exist_ok=True, parents=True)
+        path = folder / f"{seed}_exp_results_by_epoch.json"
+        explainer = self.explainer_manager.explainer
+        scores = {}
+        # Keep the old file intact until all epochs have completed.
+        pending = path.with_suffix(".tmp")
+        with pending.open("w", encoding="utf-8") as output:
+            output.write("{")
+            for epoch in tqdm(range(explainer.epochs)):
+                loss = explainer.train_1_epoch(epoch, indices)
+                explanations = self._predict(indices)
+                truth, weights = self.prepare_evaluate(explanations)
+                auc = self.evaluate_auc(truth, weights)
+                avg_grade = sum(
+                    explainer.grade_explanation(mask, explainer.ground_truth[idx], graph)
+                    for idx, graph, mask in explanations
+                ) / len(explanations)
+                scores[epoch] = {"auc": auc, "llm": avg_grade, "train_loss": loss}
+                if epoch:
+                    output.write(",")
+                output.write(f'"{epoch}":')
+                json.dump(
+                    {
+                        "e": epoch,
+                        "train_loss": loss,
+                        "explanations": [
+                            [int(idx), graph.tolist(), mask.tolist()]
+                            for idx, graph, mask in explanations
+                        ],
+                    },
+                    output,
+                )
+            output.write("}")
+        pending.replace(path)
+        (folder / f"{seed}_score_dict_by_epoch.json").write_text(
+            json.dumps(scores), encoding="utf-8"
+        )
+        return explanations, auc
+
+    @torch.no_grad()
+    def _predict(self, indices):
+        return [(idx, *self.explainer_manager.explainer.explain(idx)) for idx in indices]
 
     def prepare_evaluate(self, explanations):
         y_true = []
@@ -194,7 +235,9 @@ class LLMExplaining(object):
 
             for edge_idx in range(0, expl.shape[0]):  # Consider every edge in the ground truth
                 edge_ = graph.T[edge_idx]
-                if edge_[0] == edge_[1]:  # We dont consider self loops for our evaluation (Needed for Ba2Motif)
+                if (
+                    edge_[0] == edge_[1]
+                ):  # We dont consider self loops for our evaluation (Needed for Ba2Motif)
                     continue
                 # Retrieve predictions and ground truth
                 y_pred.append(expl[edge_idx])
@@ -226,9 +269,9 @@ class LLMExplaining(object):
         :param indices: Which indices to evaluate. We ignore all others.
         :returns: area under curve score.
         """
-        if self.explainer_manager.explainer.task == 'graph':
+        if self.explainer_manager.explainer.task == "graph":
             return self.evaluation_auc_graph(explanations)
-        elif self.explainer_manager.explainer.task == 'node':
+        elif self.explainer_manager.explainer.task == "node":
             return self.evaluation_auc_node(explanations)
 
     def evaluation_auc_graph(self, explanations):
@@ -250,7 +293,9 @@ class LLMExplaining(object):
 
             for edge_idx in range(0, expl.shape[0]):  # Consider every edge in the ground truth
                 edge_ = graph.T[edge_idx]
-                if edge_[0] == edge_[1]:  # We dont consider self loops for our evaluation (Needed for Ba2Motif)
+                if (
+                    edge_[0] == edge_[1]
+                ):  # We dont consider self loops for our evaluation (Needed for Ba2Motif)
                     continue
 
                 # Retrieve predictions and ground truth
@@ -262,10 +307,15 @@ class LLMExplaining(object):
         return score
 
     def show_results(self):
-        save_score_path = os.path.join(self.dataset_loader.data_root_path, 'results/scores/',
-                                       self.explainer_name, self.dataset_name, self.model_name,
-                                       self.explainer_manager.explainer.serialize_configuration())
-        with open(os.path.join(save_score_path, 'scores.json'), 'r') as f:
+        save_score_path = os.path.join(
+            self.dataset_loader.data_root_path,
+            "results/scores/",
+            self.explainer_name,
+            self.dataset_name,
+            self.model_name,
+            experiment_id(self.explainer_manager.explainer, self.seeds),
+        )
+        with open(os.path.join(save_score_path, "scores.json"), "r") as f:
             scores = json.loads(f.read())
         auc_scores = [i[1] for i in scores]
         rdd_scores = [i[2] for i in scores]
@@ -277,4 +327,4 @@ class LLMExplaining(object):
         print("Auc score: %.4f (%.4f)" % (auc, auc_std))
         print("RDD score: %.4f (%.4f)" % (rdd, rdd_std))
 
-        return {'auc': auc, 'auc_std': auc_std, 'rdd': rdd, 'rdd_std': rdd_std}
+        return {"auc": auc, "auc_std": auc_std, "rdd": rdd, "rdd_std": rdd_std}

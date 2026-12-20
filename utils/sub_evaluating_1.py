@@ -5,7 +5,8 @@ import torch
 import numpy as np
 from tqdm import tqdm
 from sklearn.metrics import roc_auc_score
-from torch_geometric.data import Data, DataLoader
+from torch_geometric.data import Data
+from torch_geometric.loader import DataLoader
 from utils.dataset_util.dataset_loaders import DatasetLoader
 from utils.dataset_util.data_utils import to_torch_graph
 from gnns.model_selector import ModelSelector
@@ -28,7 +29,7 @@ class SubEvaluator_1(MainEvaluator):
         self.explainer_manager.explainer.graphs = to_torch_graph(self.graphs, self.explainer_manager.task)
         sub_graphs = [torch.tensor(i) for i in self.sub_graphs]  # torch.tensor(self.sub_graphs)
 
-        indices = np.argwhere(self.dataset_loader.val_mask).squeeze()
+        indices = np.flatnonzero(self.dataset_loader.val_mask)
         results = []
         for idx in tqdm(indices):
             index = int(idx)
